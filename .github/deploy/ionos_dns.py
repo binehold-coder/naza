@@ -9,11 +9,8 @@ Key from env IONOS_API_KEY or from the file named in IONOS_API_KEY_FILE.
   txt-del NAME [VALUE]     delete TXT records with that name (and value)
   switch IP                @ and www -> A IP: edits existing A in place, removes
                            AAAA/CNAME on those two names only. Nothing else is touched.
-<<<<<<< HEAD
-=======
   a-ensure NAME IP         make sure NAME has an A record IP: creates it when the name has no
                            A/AAAA/CNAME; never edits or deletes an existing record (fails instead).
->>>>>>> feature/content-management
 """
 import json
 import os
@@ -124,8 +121,6 @@ def cmd_switch(zid, ip):
             print("  " + fmt(r))
 
 
-<<<<<<< HEAD
-=======
 def cmd_a_ensure(zid, name, ip):
     mine = [r for r in records(zid) if r["name"] == fqdn(name) and r["type"] in ("A", "AAAA", "CNAME")]
     if not mine:
@@ -138,7 +133,6 @@ def cmd_a_ensure(zid, name, ip):
         sys.exit(f"{fqdn(name)} already has other records, not touching: " + "; ".join(fmt(r) for r in mine))
 
 
->>>>>>> feature/content-management
 def main(argv):
     if not argv:
         sys.exit(__doc__)
@@ -150,11 +144,8 @@ def main(argv):
         cmd_txt_add(zid, *args)
     elif c == "txt-del" and len(args) in (1, 2):
         cmd_txt_del(zid, *args)
-<<<<<<< HEAD
-=======
     elif c == "a-ensure" and len(args) == 2:
         cmd_a_ensure(zid, *args)
->>>>>>> feature/content-management
     elif c == "switch" and len(args) == 1:
         cmd_switch(zid, args[0])
     else:
