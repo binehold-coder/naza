@@ -1,0 +1,108 @@
+name: Draft preview on IONOS
+
+# Every push to content-draft (the bot's draft of editors' changes): build the site and publish it to
+# https://preview.naza-couture.fr (IONOS VPS, not indexed). Replaces the Vercel previews.
+# The bot (naza-bot) waits for a GitHub Deployment whose environment contains "Preview" for the
+# draft sha and shows its URL — this workflow reports it.
+# Server work: .github/deploy/preview.sh. DNS A record: .github/deploy/ionos_dns.py a-ensure.
+
+on:
+  push:
+    branches:
+      - content-draft
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+# Only the newest draft matters: a new push cancels the build of the previous one.
+concurrency:
+  group: preview-ionos
+  cancel-in-progress: true
+
+env:
+  SERVER_IP: 87.106.25.155
+  PREVIEW_HOST: preview.naza-couture.fr
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: GitHub Deployment "Preview" — in progress (for the bot)
+        id: gh_deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          id=$(jq -n --arg ref "$GITHUB_SHA" '{ref:$ref, environment:"Preview", auto_merge:false,
+                required_contexts:[], production_environment:false, transient_environment:true,
+                description:"IONOS VPS preview"}' \
+            | gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version-file: .python-version
+
+      - name: Build site (build.py → preview-site)
+        run: |
+          pip install --quiet -r requirements.txt
+          python build.py
+          test -f preview-site/index.html && test -f preview-site/ua/index.html
+
+      - name: DNS — preview.naza-couture.fr → server (IONOS API, only creates if missing)
+        env:
+          IONOS_API_KEY: ${{ secrets.IONOS_API_KEY }}
+        run: python3 .github/deploy/ionos_dns.py a-ensure preview "$SERVER_IP"
+
+      - name: Pack bundle
+        run: |
+          set -euo pipefail
+          mkdir -p bundle
+          cp .github/deploy/preview.sh .github/deploy/nginx-preview-*.conf bundle/
+          chmod +x bundle/*.sh
+          tar -czf bundle/site.tar.gz -C preview-site .
+          tar -czf naza_preview.tar.gz bundle
+
+      - name: Upload bundle
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          source: naza_preview.tar.gz
+          target: /tmp/naza_preview
+          overwrite: true
+
+      - name: Server — publish preview
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          REVISION: ${{ github.sha }}
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          envs: REVISION
+          command_timeout: 10m
+          script: |
+            set -e
+            cd /tmp/naza_preview && rm -rf bundle && tar -xzf naza_preview.tar.gz
+            REVISION="${REVISION:0:7}" bash /tmp/naza_preview/bundle/preview.sh preview
+            rm -rf /tmp/naza_preview
+
+      - name: GitHub Deployment "Preview" — result
+        if: always() && steps.gh_deploy.outputs.id
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.gh_deploy.outputs.id }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$ID/statuses" -f state="$STATE" \
+            -f environment_url="https://$PREVIEW_HOST/" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
