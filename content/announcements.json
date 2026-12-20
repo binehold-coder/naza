@@ -1,4 +1,15 @@
 {
   "schema_version": 1,
-  "announcement": null
+  "announcement": {
+    "start_date": "2026-12-20",
+    "end_date": "2027-01-03",
+    "text": {
+      "fr": "Fermeture pour les fêtes de fin d'année, du 24 décembre au 3 janvier",
+      "uk": "Закриття на свята кінця року з 24 грудня по 3 січня"
+    },
+    "details": {
+      "fr": null,
+      "uk": null
+    }
+  }
 }
