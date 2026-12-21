@@ -62,6 +62,32 @@ stage_site() {
 	done
 }
 
+# ---------- statistics log (anonymised, read by the naza-bot service on this server) ----------
+STATS_DIR=/var/log/naza-stats
+STATS_LOG=$STATS_DIR/access.log
+STATS_GROUP=${STATS_GROUP:-nazacouture_bot}
+LOGROTATE_CONF=/etc/logrotate.d/naza-stats
+
+stage_statslog() {
+	say "Журнал статистики: $STATS_LOG"
+	[[ -f $B/naza-stats.logrotate ]] || die "нет naza-stats.logrotate в бандле"
+	local group=$STATS_GROUP user
+	if ! getent group "$group" >/dev/null; then
+		echo "Группы $group на этом сервере нет — читать журнал сможет только группа adm"
+		group=adm
+	fi
+	user=$(awk '/^[[:space:]]*user[[:space:]]/{gsub(";","",$2); print $2; exit}' /etc/nginx/nginx.conf 2>/dev/null)
+	user=${user:-www-data}
+	"${SUDO[@]}" install -d -m 755 -o root -g root "$STATS_DIR"
+	[[ -e $STATS_LOG ]] || "${SUDO[@]}" install -m 640 -o "$user" -g "$group" /dev/null "$STATS_LOG"
+	"${SUDO[@]}" chgrp "$group" "$STATS_LOG"
+	"${SUDO[@]}" chmod 640 "$STATS_LOG"
+	sed -e "s/@GROUP@/$group/" -e "s/@USER@/$user/" "$B/naza-stats.logrotate" | "${SUDO[@]}" tee "$LOGROTATE_CONF" >/dev/null
+	"${SUDO[@]}" chmod 644 "$LOGROTATE_CONF"
+	"${SUDO[@]}" logrotate -d "$LOGROTATE_CONF" >/dev/null 2>&1 || die "конфиг logrotate для статистики не проходит проверку"
+	ls -l "$STATS_LOG"
+}
+
 # ---------- nginx ----------
 stage_nginx() {
 	local src
@@ -79,6 +105,7 @@ stage_nginx() {
 	local backup=""
 	if [[ -f $SITE_CONF ]]; then backup=$(mktemp); "${SUDO[@]}" cat "$SITE_CONF" > "$backup"; fi
 	"${SUDO[@]}" mkdir -p /var/www/letsencrypt
+	stage_statslog
 	"${SUDO[@]}" install -m 644 "$src" "$SITE_CONF"
 	"${SUDO[@]}" ln -sfn "$SITE_CONF" "$SITE_LINK"
 	if ! "${SUDO[@]}" nginx -t; then

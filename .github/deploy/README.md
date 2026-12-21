@@ -35,3 +35,11 @@ Actions (Actions → Deploy to IONOS → Run workflow, or push `ops/<action>-<an
 Results are also written as annotations (`::notice::`/`::error::`) on the run page.
 
 Rollback of a release: `sudo ln -sfn /var/www/naza-releases/<older> /var/www/naza-couture.fr.tmp && sudo mv -Tf /var/www/naza-couture.fr.tmp /var/www/naza-couture.fr`.
+
+## Statistics log (added 21 Dec 2026)
+`nginx-http.conf` / `nginx-https.conf` write a second, anonymised access log for naza-bot
+(`/var/log/naza-stats/access.log`, JSON lines, IP cut to /24 or /48, no cookies, nothing in the browser).
+`server.sh stage_statslog` creates the directory and file (group `nazacouture_bot`, mode 640) and installs
+`/etc/logrotate.d/naza-stats` from `naza-stats.logrotate` (daily, 14 files). The standard
+`/var/log/nginx/access.log` stays as before. If the site moves to another server, the new server needs the same
+two things, and naza-bot's `STATS_LOG` must point at a log that reaches the bot (see naza-bot `docs/MINI_APP.md`).
